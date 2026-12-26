@@ -1,0 +1,21 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Relay UserPromptSubmit",
+      "trigger": "UserPromptSubmit",
+      "action": {
+        "type": "command",
+        "command": "node scripts/capture.mjs UserPromptSubmit"
+      }
+    },
+    {
+      "name": "Relay Stop",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "node scripts/capture.mjs Stop"
+      }
+    }
+  ]
+}
