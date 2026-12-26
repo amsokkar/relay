@@ -6,7 +6,7 @@
       "trigger": "UserPromptSubmit",
       "action": {
         "type": "command",
-        "command": "node scripts/capture.mjs UserPromptSubmit"
+        "command": "PATH=\"$PWD/.relay-private/bin:$PATH\" node scripts/capture.mjs UserPromptSubmit"
       }
     },
     {
@@ -14,7 +14,7 @@
       "trigger": "Stop",
       "action": {
         "type": "command",
-        "command": "node scripts/capture.mjs Stop"
+        "command": "PATH=\"$PWD/.relay-private/bin:$PATH\" node scripts/capture.mjs Stop"
       }
     }
   ]
