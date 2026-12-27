@@ -1,5 +1,5 @@
 /**
- * Demo module: session lifecycle (cookie resolution, creation, seeding, activity, expiry, reset),
- * the deposit control, and the outcome-control store.
+ * Resolves demo session cookies, seeds workspaces on creation and reset, and expires
+ * inactive sessions.
  */
 package com.relay.demo;

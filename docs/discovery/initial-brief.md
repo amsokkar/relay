@@ -1,3 +1,5 @@
+> This is Relay's original pre-implementation discovery brief. The kickoff instructions are preserved for historical context.
+
 # Relay | Local kickoff
 Open this extracted folder in Kiro IDE 1.0+ with Node 22 on PATH. Initialize git here. Confirm both Relay hooks are loaded. In ordinary chat send: Reply only with RELAY-CHECK. Do not edit files.
 Run node scripts/capture.mjs check in this folder. Require both OKs. If missing, check the hook panel, workspace root and Node availability. Stop may contain no response text. Save the full Kiro chat separately for review after each session.

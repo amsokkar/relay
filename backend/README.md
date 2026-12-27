@@ -71,6 +71,6 @@ zone as `businessDate` and `businessZone`.
 
 ## Layout
 
-`com.relay` is the package root; domain packages `api`, `payment`, `review`, `ledger`, `core`,
-`processing`, and `demo` follow the design's module boundaries. This increment ships the
-scaffold and schema only; domain code arrives with later increments.
+Under `com.relay`, `api` handles HTTP requests and `demo` manages sessions.
+`payment` owns payment revisions and review decisions. `core` moves funds through
+`ledger`, and `processing` runs simulated payments and resolves uncertain outcomes.

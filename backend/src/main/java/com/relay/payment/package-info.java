@@ -1,5 +1,5 @@
 /**
- * Payment module: payment request aggregates, immutable revisions, lifecycle state machine,
- * submission and withdrawal commands, and duplicate-match queries. Knows nothing of money movement.
+ * Manages payment submissions, revisions, duplicate checks, and review decisions.
+ * Lifecycle commands check the current revision and delegate reservations to the banking core.
  */
 package com.relay.payment;
