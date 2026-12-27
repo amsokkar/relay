@@ -1,0 +1,13 @@
+# Production profile (SPRING_PROFILES_ACTIVE=prod). No local fallbacks for the database:
+# without DB_URL or PGHOST (and DB_USERNAME/PGUSER, DB_PASSWORD/PGPASSWORD) startup fails
+# with an unresolved-placeholder error.
+relay:
+  business-zone: America/Los_Angeles
+  session:
+    # Secure by default; set RELAY_SESSION_COOKIE_SECURE=false only for plain-http local runs.
+    cookie-secure: ${RELAY_SESSION_COOKIE_SECURE:true}
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${PGHOST}:${PGPORT:5432}/${PGDATABASE:relay}}
+    username: ${DB_USERNAME:${PGUSER}}
+    password: ${DB_PASSWORD:${PGPASSWORD}}

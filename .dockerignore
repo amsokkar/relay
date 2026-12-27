@@ -1,0 +1,10 @@
+.git
+.github
+.relay-private
+.kiro
+**/node_modules
+frontend/dist
+**/target
+backend/src/main/resources/static
+**/.env*
+.DS_Store
