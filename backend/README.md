@@ -1,76 +1,51 @@
 # Relay backend
 
-Spring Boot modular monolith for the Relay payment workflow demo. Java 21, Maven Wrapper,
-PostgreSQL 16, Flyway-managed schema.
+Spring Boot application for the Relay payment workflow: Java 21, Maven Wrapper, PostgreSQL 16 and Flyway. Setup and quality gates are in the [root README](../README.md#local-setup).
 
-## Prerequisites
+## Running locally
 
-- Java 21 (e.g. via jenv; the repo root `.java-version` pins 21)
-- Docker (for the local PostgreSQL; the app itself also runs from any IDE against that database)
-
-## Local database
+Start PostgreSQL from the repository root with `docker compose up -d`. It listens on `127.0.0.1:5432` only, with database, user and password all set to `relay`. Then, from `backend/`:
 
 ```bash
-docker compose up -d          # from the repository root
-docker compose ps              # relay-postgres should report running/healthy
+./mvnw spring-boot:run   # or run com.relay.RelayApplication from an IDE
+./mvnw -B verify         # unit, property and Testcontainers PostgreSQL integration tests
 ```
 
-PostgreSQL listens on `localhost:5432` only (loopback binding; the port is not published on
-other interfaces) with database/user/password `relay`/`relay`/`relay` and
-persists data in the named volume `relay-pgdata`.
+On startup Flyway applies `src/main/resources/db/migration/` (V1 to V4). Hibernate runs in `validate` mode only, so the schema is owned entirely by the migrations.
 
-## Running the backend
+## Configuration
 
-From the `backend/` directory:
+| Setting | Source | Default |
+|---|---|---|
+| HTTP port | `PORT` | `8080` |
+| Database URL | `DB_URL`, or built from `PGHOST`, `PGPORT`, `PGDATABASE` | `jdbc:postgresql://localhost:5432/relay` |
+| Database user | `DB_USERNAME`, or `PGUSER` | `relay` |
+| Database password | `DB_PASSWORD`, or `PGPASSWORD` | `relay` |
+| Secure session cookie | `RELAY_SESSION_COOKIE_SECURE` | `false` (`true` under `prod`) |
+| Business time zone | `RELAY_BUSINESS_ZONE` | `America/Los_Angeles` |
 
-```bash
-./mvnw spring-boot:run
-```
+`DB_*` variables win when set. Otherwise the application uses the PostgreSQL variables that Railway's Postgres service provides. The local defaults exist only for the Docker Compose database.
 
-From an IDE: run `com.relay.RelayApplication` (plain `main` class; no Docker for the app itself).
+### Production profile
 
-On startup Flyway applies `src/main/resources/db/migration/` (foundation schema in V1,
-database-integrity constraints in V2) and Hibernate runs
-in `validate` mode only — the schema is owned exclusively by Flyway migrations; application code
-never creates or alters tables.
+The Dockerfile sets `SPRING_PROFILES_ACTIVE=prod`. Under `prod`:
 
-## Hosted deployments
+- No local database defaults apply. Startup fails with a clear message unless `DB_URL` or `PGHOST`, plus a user and password, are provided.
+- The session cookie is `Secure`. Set `RELAY_SESSION_COOKIE_SECURE=false` only for a plain-HTTP local run of the image.
+- `server.forward-headers-strategy: framework` lets Spring honor the proxy's `X-Forwarded-*` headers.
 
-Hosted deployments (for example Railway) must provide real database credentials through the
-`DB_URL`/`DB_USERNAME`/`DB_PASSWORD` environment variables; the local defaults below exist only
-for the bundled Docker Compose development database and must never be relied upon in production.
+`GET /api/health` returns `{"status":"ok"}` without creating a demo session. Railway uses it as the health check.
 
-## Maven Wrapper
-
-Only `mvnw`/`mvnw.cmd` plus `.mvn/wrapper/maven-wrapper.jar` and `.mvn/wrapper/maven-wrapper.properties`
-belong in the tree; the jar is pinned by the wrapper version and distribution URL recorded in
-`.mvn/wrapper/maven-wrapper.properties`, so no extra checksum-pinning files are tracked.
-
-## Environment variables
-
-| Variable       | Default                                          |
-| -------------- | ------------------------------------------------ |
-| `DB_URL`       | `jdbc:postgresql://localhost:5432/relay`        |
-| `DB_USERNAME` | `relay`                                          |
-| `DB_PASSWORD` | `relay`                                          |
-
-The server listens on port 8080 (`server.port`).
-
-The business time zone is `relay.business-zone` (default `America/Los_Angeles`; override with the
-`RELAY_BUSINESS_ZONE` environment variable or `application.yml`). Every business date, such as
-due-date classification and the seeded demo due dates, is derived in that zone rather than the
-server's zone, so a UTC host does not shift the business day. Timestamps stay UTC instants. An
-invalid zone id fails startup with a clear message. The workspace response reports the date and
-zone as `businessDate` and `businessZone`.
-
-## Building and testing
-
-```bash
-./mvnw verify        # build + unit/context tests, plus Testcontainers-backed schema integrity tests
-```
+All business dates, such as due-date classification and seeded due dates, are derived in the business time zone, so a UTC host doesn't shift the business day. Timestamps are stored as UTC instants. An invalid zone id fails startup.
 
 ## Layout
 
-Under `com.relay`, `api` handles HTTP requests and `demo` manages sessions.
-`payment` owns payment revisions and review decisions. `core` moves funds through
-`ledger`, and `processing` runs simulated payments and resolves uncertain outcomes.
+Under `com.relay`:
+
+- `api` handles HTTP requests, role-scoped responses and demo commands.
+- `demo` manages sessions, seeding, expiry and the hourly session sweeper.
+- `payment` owns revisions, the transition guard, review decisions and idempotency claims.
+- `core` and `ledger` reserve, settle and release funds.
+- `processing` runs the simulated payment scheduler and resolves uncertain outcomes.
+
+Review decisions live in `payment.PaymentLifecycleService`; there is no separate review module.

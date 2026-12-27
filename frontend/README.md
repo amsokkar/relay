@@ -1,103 +1,40 @@
 # Relay frontend
 
-React 18 + TypeScript + Vite single-page application for Relay, styled with
-Tailwind CSS (shadcn/ui-style CSS-variable tokens) and Lucide icons. Server
-state is owned by TanStack Query with perspective-scoped workspace query keys
-(`src/lib/queryClient.ts`); the API client (`src/lib/api.ts`) sends the tab's
-`X-Relay-Perspective` header on every call and binds one operation key per
-user-initiated mutating action (`src/lib/operationKeys.ts`), reused across
-double-clicks and transport retries. Cross-tab synchronization uses the
-`BroadcastChannel` helper in `src/lib/workspaceChannel.ts`, which broadcasts
-only `{ type: 'workspace-invalidated', generation }` signals.
+React 18, TypeScript and Vite single-page application for Relay. Setup, requirements and quality gates are in the [root README](../README.md#local-setup).
 
-Mutation identity and retries: each user action creates a
-`MutationContext` (`actionId`, `operationKey`, `generation` captured from the
-workspace response — null until the server supplies one) via
-`mutationContextFromWorkspace`. Concurrent double-clicks join one in-flight
-attempt sequence per `actionId`; genuine transport failures (fetch
-rejections) are retried a bounded number of times under the same key, while
-any HTTP response — success or business decline such as 400/403/409/500 —
-rejects with the typed `ApiError` and is never retried. If every attempt of
-an action ends unresolved at the transport level, its operation key stays
-pinned so a later manual retry of that same action reuses the ORIGINAL key
-and the server's idempotency replay collapses it to one operation; a
-definitive outcome releases the key, and a deliberate new action generates a
-fresh `actionId` and key.
-
-## Workspace UI
-
-Evergreen styles live in `src/evergreen.css`. Tailwind Preflight is disabled
-so Evergreen controls base element styles. Dialogs and the mobile detail
-drawer use the native `<dialog>` element through `src/components/Modal.tsx`.
-
-The payment form estimates fees and totals using `src/lib/feeSchedule.ts`.
-The API confirms the amounts on submission. The workspace keeps the active
-tab, search, filters, and sort order in the URL through `src/lib/viewState.ts`.
-
-## Running locally
-
-1. **Postgres (Docker):** from the repo root, `docker compose up -d postgres`
-   (container `relay-postgres`, `127.0.0.1:5432`, user/password/db `relay`).
-2. **Backend (port 8080):** run `RelayApplication` from your IDE, or build and
-   run the jar with Java 21:
-   ```bash
-   cd backend
-   ./mvnw -B -q -DskipTests package
-   java -jar target/relay-backend-0.0.1-SNAPSHOT.jar
-   ```
-3. **Frontend via Docker `node:22`** (host Node is broken, see below). The
-   container reaches the host backend through `VITE_API_TARGET`; without it
-   the proxy defaults to `http://localhost:8080`.
-   ```bash
-   cd frontend
-   docker run --rm -it -p 5173:5173 \
-     -e VITE_API_TARGET=http://host.docker.internal:8080 \
-     -v "$PWD":/app -w /app node:22 npx vite --host 0.0.0.0 --port 5173
-   ```
-4. Open <http://localhost:5173>. The API is at <http://localhost:8080/api>
-   (proxied as `/api` by the dev server).
-
-Checks (each inside `docker run --rm -v "$PWD":/app -w /app node:22 …`):
-`npx tsc --noEmit`, `npm run build`, `npm run test -- --run`.
-
-Plain npm commands, for a working Node 22 / npm 10:
+## Development
 
 ```bash
-npm install
-npm run dev     # Vite dev server on http://localhost:5173
-npm run build   # type-checks (tsc) then builds to dist/
-npm run test -- --run  # Vitest regression tests for src/lib (node environment)
-npm run preview # serve the production build
+npm ci
+npm run dev            # http://localhost:5173, proxies /api to the backend
+npm run test -- --run  # Vitest
+npm run build          # tsc, then vite build to dist/
 ```
 
-## Toolchain note
+The dev server proxies `/api` to `http://localhost:8080`, so the SPA and API share one origin, as they do in production. Set `VITE_API_TARGET` to point the proxy somewhere else, for example `http://host.docker.internal:8080` when Vite runs inside Docker. In production the Dockerfile builds `dist/` into the Spring Boot jar.
 
-The host Node runtime is currently unusable (a broken dyld/simdjson
-linkage), so every npm/Vite command in this repo must run inside Docker
-`node:22` with `frontend/` mounted — the same environment in which
-`package-lock.json` was regenerated for the Vite 6 upgrade. Host-based Node
-workflows stay broken until that linkage is fixed.
+## Structure
 
-## Backend proxy note
+- **Styling.** Evergreen styles live in `src/evergreen.css`. Tailwind's Preflight is not loaded, so Evergreen owns base element styles. Dialogs and the mobile detail drawer use the native `<dialog>` element through `src/components/Modal.tsx`.
+- **Server state.** TanStack Query owns workspace data. Query keys include the tab's role perspective (`src/lib/queryClient.ts`), so one role's payload is never served to the other.
+- **View state.** The active tab, search, filters and sort order live in the URL (`src/lib/viewState.ts`). The role perspective is stored per tab in `sessionStorage` (`src/lib/perspective.ts`).
+- **Cross-tab updates.** After a successful mutation, `src/lib/workspaceChannel.ts` broadcasts `{ type: 'workspace-invalidated', generation }` over `BroadcastChannel`. It carries no workspace or financial data; each tab refetches its own authorized workspace. The workspace also polls while a payment is processing and refetches on window focus.
+- **Estimates.** The payment form shows an estimated fee and total from the published schedule (`src/lib/feeSchedule.ts`). The server's figures are authoritative after submission.
 
-The dev server proxies `/api/*` to the Spring Boot backend at
-`http://localhost:8080` by default, or at `VITE_API_TARGET` when set (see
-`server.proxy` in `vite.config.ts`), so the SPA
-and the REST API share one origin in development exactly as they do in the
-single-origin production deployment. Start the backend first if you need real
-API responses; `/api` calls otherwise surface the proxy's connection error.
+## Mutations and retries
 
-## Dependency audit status
-`npm audit` reports 5 advisories (2 moderate, 1 high, 2 critical). None has a
-non-breaking fix, so no dependency was changed. `npm audit fix` (without
-`--force`) made no changes.
+The API client (`src/lib/api.ts`) sends the tab's `X-Relay-Perspective` header on every request.
 
-| Package | Severity | Tree | Notes |
-| --- | --- | --- | --- |
-| `react-router` / `react-router-dom` 6.30.6 | high / moderate | **runtime** (in bundle) | Fixed only in 7.18.3+ / 8.3.1+. The app uses declarative `BrowserRouter`, so the route-matching ReDoS applies; the redirect and SSR advisories apply only to data/framework modes or untrusted redirect targets. |
-| `vitest` 3.2.7, `@vitest/mocker` | critical / moderate | dev only | Needs an attacker who can reach the Vite dev server WebSocket. Fixed in vitest 4.1.12+ (major). |
-| `tinypool` 1.1.1 | critical | dev only | Test-runner worker pool; needs prototype pollution inside the test process. Fixed in tinypool 2.1.2+ via vitest 4/5. |
+Each user action creates a `MutationContext` (`src/lib/operationKeys.ts`) with an action id, an operation key and the workspace generation. A context can't be created without a loaded, positive generation, and mutation controls stay disabled until the workspace has loaded.
 
-Before public deployment, plan the react-router 6 to 7 upgrade (runtime) and
-vitest 3 to 4+ (dev). Re-check inside Docker `node:22` with `npm audit` and
-`npm audit --omit=dev` (only react-router remains in the production tree).
+- A 2xx response resolves. Any non-2xx response rejects with a typed `ApiError` and is never retried automatically.
+- Transport failures, where no response arrives, are retried twice under the same operation key.
+- If every attempt fails, the key stays pinned to the action. Retrying the same action reuses the original key, so the server's idempotency replay can't create a second payment. A definitive outcome releases the key, and a new action gets a fresh one.
+- Callbacks are tied to the role, generation and workspace epoch they started under. A response that arrives after a role switch, reset or session recovery only refreshes data and shows no notifications.
+- A `401 SESSION_EXPIRED` triggers a single session re-initialization, clears cached data and shows the expiry notice.
+
+User-facing messages for errors come from `src/lib/errors.ts`; raw network or HTTP text is never shown.
+
+## End-to-end smoke test
+
+`e2e/smoke.mjs` runs the full payment lifecycle in Playwright against a running app. It is not part of CI. See [e2e/README.md](e2e/README.md).
