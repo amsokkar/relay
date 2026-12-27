@@ -1,0 +1,26 @@
+# Business time zone for every business date (due classification, seeded due dates).
+# relay:
+#   business-zone: America/Los_Angeles   # default; any IANA zone id, invalid ids fail startup
+server:
+  # Railway and similar platforms inject PORT.
+  port: ${PORT:8080}
+  # Recognize a TLS-terminating proxy's X-Forwarded-* headers (harmless locally).
+  forward-headers-strategy: framework
+relay:
+  session:
+    # Secure flag on the relay_session cookie; set true behind HTTPS (env RELAY_SESSION_COOKIE_SECURE).
+    cookie-secure: ${RELAY_SESSION_COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: relay
+  datasource:
+    # DB_* wins; then Railway PG* variables; then local defaults.
+    url: ${DB_URL:jdbc:postgresql://${PGHOST:localhost}:${PGPORT:5432}/${PGDATABASE:relay}}
+    username: ${DB_USERNAME:${PGUSER:relay}}
+    password: ${DB_PASSWORD:${PGPASSWORD:relay}}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
