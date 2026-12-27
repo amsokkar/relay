@@ -324,10 +324,10 @@ describe('withdrawal from the route', () => {
       call.path === '/api/payments/65/withdraw'
         ? jsonResponse({ paymentId: 65, status: 'WITHDRAWN', vendorName: 'Pacific Equipment' })
         : undefined;
-    const tab = await loadTab('PREPARER');
-    await tab.ui.findByText('My payments');
-    await tab.ui.findByRole('button', { name: 'Withdraw request' });
-    fireEvent.click(tab.ui.getByRole('button', { name: 'Withdraw request' }));
+    const tab = await loadTab('PREPARER', '/?tab=pending');
+    await tab.ui.findByRole('heading', { name: 'Pacific Equipment' });
+    expect(tab.ui.getByText('RLY-65 · v1')).toBeTruthy();
+    fireEvent.click(await tab.ui.findByRole('button', { name: 'Withdraw request' }));
     await tab.ui.findByRole('heading', { name: 'Withdraw request?' });
 
     // Meanwhile payment 65 is revised elsewhere: the live list now carries revision 99.
@@ -343,6 +343,13 @@ describe('withdrawal from the route', () => {
     sender.postMessage({ type: 'workspace-invalidated', generation: 4 });
     sender.close();
     await waitFor(() => expect(workspaceCalls().length).toBeGreaterThan(before));
+
+    // Wait for the refreshed payment, not just the start of the workspace request.
+    await tab.ui.findByText('RLY-65 · v2');
+    const refreshed = tab.client.getQueryData<ReturnType<typeof workspaceFixture>>([
+      'workspace', 'PREPARER', { status: ['PENDING_APPROVAL'] },
+    ]);
+    expect(refreshed?.payments.find((p) => p.paymentId === 65)?.currentRevisionId).toBe(99);
 
     const dialog = tab.ui.getByRole('heading', { name: 'Withdraw request?' }).closest('dialog') as HTMLElement;
     fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw request' }));
