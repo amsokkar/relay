@@ -24,28 +24,15 @@ and the server's idempotency replay collapses it to one operation; a
 definitive outcome releases the key, and a deliberate new action generates a
 fresh `actionId` and key.
 
-## Increment 1 UI (Task 1.6)
+## Workspace UI
 
-The Evergreen design from the v3.1 prototype lives in `src/evergreen.css`
-(styles only; none of the prototype's script, fixtures, or money math).
-Tailwind preflight is not loaded so that stylesheet owns base element styles.
-Dialogs and the narrow-viewport detail drawer use the native `<dialog>`
-element (`src/components/Modal.tsx`) instead of shadcn primitives. All figures
-come from the API. The one exception is the payment form, which shows the
-published fee schedule and a labeled "Estimated total" before submission
-(`src/lib/feeSchedule.ts`). View state (tab, search, method, due, sort) lives
-in the URL and is mapped to API parameters in `src/lib/viewState.ts`. Guide
-copy is in `src/lib/guide.ts`.
+Evergreen styles live in `src/evergreen.css`. Tailwind Preflight is disabled
+so Evergreen controls base element styles. Dialogs and the mobile detail
+drawer use the native `<dialog>` element through `src/components/Modal.tsx`.
 
-## shadcn/ui component scaffolding is deferred
-
-By explicit decision, this scaffold intentionally stops at the shadcn base —
-Tailwind theme tokens (`src/index.css`, `tailwind.config.js`) and the `cn`
-merge utility (`src/lib/utils.ts`) — without installing shadcn primitives,
-Radix dependencies, or class-variance-authority yet. Component scaffolding
-(dialogs, buttons, badges, selects) happens with the Increment 1 frontend
-journey task (Task 1.6), so the partial shadcn base present now is expected,
-not an omission.
+The payment form estimates fees and totals using `src/lib/feeSchedule.ts`.
+The API confirms the amounts on submission. The workspace keeps the active
+tab, search, filters, and sort order in the URL through `src/lib/viewState.ts`.
 
 ## Running locally
 
