@@ -311,25 +311,34 @@ Review commands include `revisionId` taken from the payment detail the Approver 
 
 ## REST API Contracts
 
-JSON over HTTPS, single origin, session-cookie scoped, camelCase field names throughout payloads and errors.
+JSON over HTTPS, single origin, session-cookie scoped, camelCase field names throughout payloads and errors. This table reflects the delivered implementation; see "Implementation reconciliation" below for what changed from the original contract.
 
-| Method and path | Purpose | Key inputs | Perspective |
+Every request except `GET /api/health` and `GET /api/session` carries the `X-Relay-Perspective` header (`PREPARER` or `APPROVER`). Every mutating request also carries an `Idempotency-Key` header and a positive integer `generation` in the body, taken from the workspace the action started in.
+
+| Method and path | Purpose | Body or query | Perspective |
 | --- | --- | --- | --- |
-| `GET /api/session` | Initialize or reconnect the Demo Session once at app load (v3.1); returns session metadata, `sessionExpired`, and business date | none | both |
-| `GET /api/workspace` | Role-scoped payments, summaries, due-date groups, demo flags | query: `q`, `status`, `due`; perspective header | both |
-| `POST /api/payments/duplicate-check` | Pre-finalization duplicate screen (informational) | draft payload | preparer |
-| `POST /api/payments` | Submit payment | draft, `Idempotency-Key` | preparer |
-| `POST /api/payments/{id}/revisions` | Resubmit corrected payment | draft fields, `Idempotency-Key` | preparer |
-| `POST /api/payments/{id}/withdraw` | Withdraw pending payment | `Idempotency-Key` | preparer |
-| `POST /api/payments/{id}/review` | Approve / request changes / reject | `{action, reason, revisionId}`, `Idempotency-Key` | approver |
-| `POST /api/payments/{id}/verify` | Retrieve uncertain-outcome result | `Idempotency-Key` | approver |
-| `POST /api/demo/deposit` | Post expected inflow once | `Idempotency-Key` | approver (demo surface) |
-| `POST /api/demo/outcome-control` | Set next-outcome control | `{outcome, resolution}`, `Idempotency-Key` | approver (demo surface) |
-| `POST /api/demo/reset` | Restore seeded scenario | `Idempotency-Key` | approver (demo surface) |
+| `GET /api/health` | Liveness check for hosting; creates no session | none | none |
+| `GET /api/session` | Initialize or reconnect the Demo Session once at app load; returns `{generation, sessionExpired}`. The session id travels only in the `HttpOnly` cookie | none | none |
+| `GET /api/vendors` | The twelve preapproved vendors | none | both |
+| `GET /api/workspace` | Role-scoped payments, summaries, due-date groups and demo state | query: `q`, `status`, `due`, `rail`, `sort` | both |
+| `POST /api/payments/duplicate-check` | Pre-finalization duplicate screen (informational, not idempotent) | draft, optional `excludePaymentId` | preparer |
+| `POST /api/payments` | Submit payment | draft, `generation` | preparer |
+| `POST /api/payments/{id}/revisions` | Resubmit corrected payment | draft, `baseRevisionId`, `generation` | preparer |
+| `POST /api/payments/{id}/withdraw` | Withdraw pending payment | `revisionId`, `generation` | preparer |
+| `POST /api/payments/{id}/review` | Approve, request changes or reject | `action` (`APPROVE`, `REQUEST_CHANGES`, `REJECT`), `revisionId`, `reason` (required except for `APPROVE`), `generation` | approver |
+| `POST /api/payments/{id}/verify` | Retrieve uncertain-outcome result | `generation` | approver |
+| `POST /api/demo/deposit` | Post expected inflow once | `generation` | approver (demo surface) |
+| `POST /api/demo/outcome-control` | Set next-outcome simulation | `mode` (`NORMAL`, `FAILURE`, `UNCERTAIN_SUCCESS`, `UNCERTAIN_FAILURE`), `generation` | approver (demo surface) |
+| `POST /api/demo/reset` | Restore seeded scenario | `generation` | approver (demo surface) |
+
+The draft is `{vendorCode, invoiceNumber, amount, rail, dueDate, note?}`.
+
+Request ordering for mutations: authorization first (a refused role stores nothing), then idempotent replay if the key already has a stored outcome (regardless of generation, including across resets), then generation presence (a missing or invalid generation is a `400` that is not stored and does not consume the key), then the claim, the locks, and the generation comparison under those locks.
 
 Response shapes:
 
-- **Workspace payload (v3.1 additions):** each payment carries a display reference (`RLY-<paymentId>`), current revision identity and number, the business date used for due classification (America/Los_Angeles), and, for the Approver perspective only, `possibleDuplicates` identifying matching payments (Requirement 2.10). Amounts are exposed as decimal strings; the client parses them and formats USD itself.
+- **Workspace payload (v3.1 additions):** each payment carries a display reference (`RLY-<paymentId>`), current revision identity and number, revision summaries and role-filtered history, and, for the Approver perspective only, `possibleDuplicates` identifying matching payments (Requirement 2.10), `projectedAvailableBalance` and `affordable`. The payload also carries `businessDate`, `businessZone` (America/Los_Angeles), `sessionGeneration` and `statusCounts`. The Approver summary carries `availableBalance`, `pendingObligationsTotal`, `pendingCount`, `expectedInflow`, `fundingGap`, `shortfall`, `surplus` and `nextOutcome`; predetermined uncertain results appear only in the Approver's `demo.pendingResolutions`. Workspace amounts are JSON numbers with two decimal places; the client formats USD itself and never computes authoritative figures.
+- **Replays** return the stored body verbatim with `replayed: true` and `current`, the payment's present role-scoped representation (or `null`).
 - **Duplicate preflight returns `200` with a `warnings` array** describing each matched payment (vendor, invoice number, status, link identifier); absence of matches yields an empty array. It is informational, never a conflict.
 - **Payment mutations** (`submit`, `revisions`, `withdraw`, `review`, `verify`) return the affected payment's role-scoped representation plus the idempotent outcome envelope, so the client refreshes from one authoritative payload.
 - **Non-payment mutations** return their natural resource: deposit returns the Approver's updated financial summary and inflow state; outcome control returns the stored control; reset returns the freshly seeded, role-scoped workspace. All idempotent endpoints echo `operationKey` and `outcomeCode` for client-side reconciliation.
@@ -344,7 +353,12 @@ A single envelope everywhere: `{ "code": "STALE_REVISION", "message": "...", "de
 - `409 INVALID_TRANSITION` — action invalid for current state, terminal or raced (Requirements 3.7, 6.2, 6.3).
 - `409 INSUFFICIENT_FUNDS` — declined approval attempt, Approver-perspective only; the payment remains pending (Requirement 5.2). This code is never serialized into any Preparer-perspective payload.
 - `409 IDEMPOTENCY_CONFLICT` — reused operation key with a different request hash.
-- `404 NOT_FOUND` — resource outside the session's scope; indistinguishable from nonexistence, which doubles as an isolation guarantee.
+- `409 STALE_WORKSPACE` — the request's `generation` no longer matches the session (a reset happened in another tab); `details.currentGeneration`; nothing is mutated.
+- `400 VALIDATION_ERROR` with `details.fieldErrors.generation` — a new mutation without a positive integer generation; not stored, key not consumed.
+- `401 SESSION_EXPIRED` — workspace read or mutation on a session idle for more than 24 hours or already swept. `GET /api/session` never returns this; it starts a replacement session and reports `sessionExpired: true`.
+- `404 NOT_FOUND` — no or malformed session cookie, or a resource outside the session's scope; indistinguishable from nonexistence, which doubles as an isolation guarantee.
+
+`INSUFFICIENT_FUNDS` details carry `availableBalance`, `totalCommitment` and `shortfall` as decimal strings. This is the only place monetary values are strings.
 
 ## Frontend architecture, state management, and UX
 
@@ -398,6 +412,34 @@ Approach selection follows the prework classification: jqwik for behaviors where
 - **Controlled-clock tests:** wire/ACH ready-time computation; 24-hour expiry boundaries (return within, return after) and non-extension by background polling (9.10-9.11); uncertain outcomes remaining unresolved absent verification.
 - **Vitest:** role-scoped summary rendering, perspective-isolated query keys, filter URL round trip, due-date group rendering, stale-response banner behavior, dialog revision binding.
 - **Playwright (smoke):** seeded workspace → duplicate preflight and deliberate continuation → Sarah-blind declined approval → deposit posting → approval completing processing → uncertain outcome and verification → reset, asserting visible statuses at each step.
+
+## Implementation reconciliation
+
+The sections above keep the original design reasoning. Where the delivered implementation differs, this table is authoritative. The REST API contract and error list above were updated in place.
+
+| Original design | Delivered implementation | Why |
+| --- | --- | --- |
+| Separate Review module (component diagram, responsibilities) | Review decisions, including approval, live in `payment.PaymentLifecycleService` with the shared `TransitionGuard`; approval calls the banking core from there | Decisions share the payment lock, revision check and idempotency claim with withdrawal and resubmission; a separate module added no boundary worth keeping |
+| shadcn/ui and Radix primitives | Native `<dialog>` elements and hand-written Evergreen styles; Tailwind utilities and Lucide remain | The approved Evergreen prototype defined every component; native dialogs covered accessibility without new dependencies |
+| `GET /api/session` returns session metadata and business date | Returns `{generation, sessionExpired}` only; the business date and zone come from the workspace | The session id stays in the `HttpOnly` cookie, and the workspace already carries the business date |
+| Amounts exposed as decimal strings | Workspace amounts are JSON numbers with two decimals; only `INSUFFICIENT_FUNDS` details use strings | The client formats all money itself and never derives authoritative figures, so numbers were sufficient |
+| Outcome control accepts `{outcome, resolution}` | Accepts one simulation `mode` | One field maps directly to the four choices in the Demo scenarios panel |
+| Polling while `PROCESSING` or `UNCERTAIN` | Polling only while a payment is `PROCESSING`; `UNCERTAIN` changes only through David's explicit verification, which invalidates the workspace | A pending confirmation never changes by itself, so polling it would only add load |
+| Workspace loads refresh session activity | Only `GET /api/session` and mutations refresh activity; workspace reads never do | Keeps background polling and focus refetches from extending a session |
+| Commands capture the generation at start; stale commands surface as `INVALID_TRANSITION` or `404` | A positive generation is required on every new mutation and compared after the command's locks are held. Reset takes the session's cash-position row `FOR UPDATE`; other commands take it `FOR SHARE`. Stale commands return `409 STALE_WORKSPACE` | Closes the window between the generation check and the mutation, and gives the client a specific code to explain |
+| CI runs lint, Vitest, build and the Playwright smoke against the jar, then deploys | CI runs `./mvnw -B verify`, `npx tsc --noEmit`, Vitest, the frontend build and `docker build`. There is no lint step; TypeScript checking stands in for it. The Playwright smoke (`frontend/e2e/smoke.mjs`) runs separately | Kept CI fast and reliable; the smoke journey needs a running app |
+| CI builds the release artifact that Railway deploys | Railway builds the root Dockerfile itself and waits for CI to pass before deploying. The Dockerfile builds the SPA into the jar's static resources and runs it under the `prod` profile | Railway's Dockerfile builder and Wait for CI give the same gate without an artifact registry |
+
+Two further implementation details:
+
+- **Disabled versus declined approval.** The workspace marks an unaffordable pending payment `affordable: false`, and the UI disables Approve & send. The server remains authoritative: if funds change before an approval commits, it declines with `409 INSUFFICIENT_FUNDS` and the payment stays pending (Requirement 5.2). The Playwright smoke verifies the disabled control; backend integration tests verify the decline.
+- **Hosting configuration.** The port comes from `PORT` (default 8080). The datasource uses `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` when set, otherwise Railway's `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGPASSWORD`. The `prod` profile has no local database defaults and makes the session cookie `Secure`. `GET /api/health` serves the Railway health check.
+
+Final usability pass (Requirements 11.28-11.30), frontend only, with no API or financial-rule change:
+
+- **Insufficient-funds demo tip.** `PaymentDetail` shows it inside the amber impact box only when the selected payment is unaffordable, demo controls exist, and the unposted `expectedInflow.amount` covers that payment's own shortfall (`showDepositTip`). It adds no deposit control.
+- **Sarah's landing.** On entering the Preparer perspective the route waits for a workspace request that completed after the entry (refetching once if only older cached data exists), then opens Changes requested with `viewForTab('changes')`, so retained search and filters cannot hide corrections; desktop selects the first row by server order. Any view change by Sarah cancels a pending landing. A per-tab `sessionStorage` flag records that the landing ran or that Sarah navigated herself, so refreshes, polling and reloads never redirect her; switching from David re-arms it. The payment list is keyed by perspective, so an unfinished search debounce from one role is discarded on a switch.
+- **Detail layout.** Decision actions sit after the payment impact and before the history, with slightly tighter detail spacing. At 1440×900 they are visible without page scrolling, including the insufficient-funds state; at 1366×768 a short page scroll remains, because the panel starts too low to fit without removing financial figures.
 
 ## Correctness Properties
 

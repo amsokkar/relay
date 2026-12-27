@@ -318,7 +318,7 @@ This document captures observable behavior only. Implementation choices such as 
 
 11.2 WHEN the workspace is displayed on a narrow viewport, THE Relay system SHALL present the selected payment's details in a full-screen detail view.
 
-11.3 WHEN the user returns to the payment list after viewing a payment's details or switching perspective, THE Relay system SHALL preserve active filters and the list's scroll position.
+11.3 WHEN the user returns to the payment list after viewing a payment's details or switching perspective, THE Relay system SHALL preserve active filters and the list's scroll position, except that the Preparer's automatic landing on Changes requested (Requirement 11.29) opens that view with default filters and priority order. A search typed in one perspective but not yet applied SHALL NOT be applied after switching perspective.
 
 11.4 WHEN a payment's details are displayed, THE Relay system SHALL show a status badge, the history of that payment with prior Revisions presented as a collapsed summary that can be expanded, and the next step available to the current role.
 
@@ -367,6 +367,12 @@ This document captures observable behavior only. Implementation choices such as 
 11.26 WHILE an increment's backing APIs are not yet delivered, THE Relay system SHALL show only controls backed by working APIs: in Increment 1 no Approve action, available-balance card, shortfall or surplus banner, payment-impact projection, or Demo scenarios button, and an Approver summary limited to the awaiting-approval total including fees with its count and the unposted expected deposit.
 
 11.27 WHERE the Approver financial interface is delivered, THE Relay system SHALL present three summary cards (Available balance, Awaiting approval, Expected deposit), a dynamic shortfall or surplus banner, and for the selected Pending Approval payment a projection labeled "Available after approval" or "Additional funds needed".
+
+11.28 WHEN the Approver selects a Pending Approval payment that is unaffordable, AND the unposted Expected Inflow would cover that payment's shortfall, AND demo controls are available, THE Relay system SHALL show a secondary demo tip within the payment-impact section naming the Expected Inflow amount from the workspace and pointing to Demo scenarios, and SHALL hide it once the deposit is posted or the payment becomes affordable. An aggregate shortfall across pending payments alone SHALL NOT show the tip.
+
+11.29 WHEN the Preparer perspective is entered (on first load of a tab with no explicit view in the URL, or by switching from the Approver), THE Relay system SHALL decide the landing from a workspace response completed after that entry, never from cached data, AND, if Changes Requested payments exist, SHALL open Changes requested with default filters and priority order and, on desktop, select its first payment by the server's priority order so the review reason is visible; otherwise it SHALL keep the current All payments view. THE Relay system SHALL apply the landing once per entry, SHALL cancel a pending landing as soon as the Preparer changes the view herself so a delayed response cannot override her navigation, SHALL NOT reapply it on refetches, polling, cross-tab signals, or reloads after the Preparer navigates explicitly, and SHALL NOT open the mobile detail view automatically.
+
+11.30 WHEN a payment's detail is displayed, THE Relay system SHALL place the role's decision actions immediately after the payment figures and payment-impact section and before the payment history, without removing any financial figure.
 
 ## Scope boundaries
 
