@@ -109,6 +109,23 @@ afterEach(() => {
 
 const workspaceCalls = () => api.to('/api/workspace');
 
+/**
+ * Waits for Sarah's initial landing (I22) to settle: the fixture has corrections, so
+ * the view moves to Changes requested and its workspace request has been issued.
+ */
+async function landingSettled(tab: Tab): Promise<void> {
+  await waitFor(() => expect(tab.location()).toBe('?tab=changes'));
+  await waitFor(() =>
+    expect(
+      workspaceCalls().some(
+        (c) => c.perspective === 'PREPARER' && new URLSearchParams(c.search).get('status') === 'CHANGES_REQUESTED',
+      ),
+    ).toBe(true),
+  );
+  // Settled: no workspace request from the landing is still in flight.
+  await waitFor(() => expect(tab.client.isFetching()).toBe(0));
+}
+
 /** A tab button in the "Payment views" strip (the summary cards share some labels). */
 function tabButton(ui: ReturnType<typeof within>, name: RegExp): HTMLElement {
   return within(ui.getByRole('navigation', { name: 'Payment views' })).getByRole('button', { name });
@@ -211,6 +228,7 @@ describe('cross-tab invalidation', () => {
   it("refetches only the receiving tab's perspective-scoped query, with that tab's perspective header", async () => {
     const sarah = await loadTab('PREPARER');
     await sarah.ui.findByText('My payments');
+    await landingSettled(sarah);
     // Another perspective's cached entry exists in this client (for example after a role switch).
     const approverKey = ['workspace', 'APPROVER', {}] as const;
     sarah.client.setQueryData(approverKey, workspaceFixture('APPROVER', sarahPayments));
@@ -235,6 +253,7 @@ describe('cross-tab invalidation', () => {
   it('ignores malformed messages that are not the invalidation signal', async () => {
     const tab = await loadTab('PREPARER');
     await tab.ui.findByText('My payments');
+    await landingSettled(tab);
     const before = workspaceCalls().length;
     const sender = new BroadcastChannel('relay-workspace');
     try {
@@ -251,6 +270,7 @@ describe('cross-tab invalidation', () => {
   it("gives each tab its own authorized payload: Sarah's tab and David's tab refresh independently", async () => {
     const sarah = await loadTab('PREPARER');
     await sarah.ui.findByText('My payments');
+    await landingSettled(sarah);
     const david = await loadTab('APPROVER');
     await david.ui.findByText('Payments');
     // Each tab has rendered its own role's payload.
@@ -520,6 +540,8 @@ describe('generation capture', () => {
 describe('session recovery', () => {
   it('re-initialises once on SESSION_EXPIRED (even for concurrent failures) and shows the expiry notice', async () => {
     const gate = heldReply();
+    // Count only requests after Sarah's initial landing (I22) has settled.
+    let armed = false;
     let workspaceCount = 0;
     let sessionCount = 0;
     api.override = (call) => {
@@ -527,26 +549,27 @@ describe('session recovery', () => {
         sessionCount += 1;
         return sessionCount === 1 ? undefined : jsonResponse({ generation: 5, sessionExpired: true });
       }
-      if (call.path === '/api/workspace') {
+      if (call.path === '/api/workspace' && armed) {
         workspaceCount += 1;
-        if (workspaceCount === 2 || workspaceCount === 3) return gate.promise;
+        if (workspaceCount === 1 || workspaceCount === 2) return gate.promise;
       }
       return undefined;
     };
     const tab = await loadTab('PREPARER');
     await tab.ui.findByText('My payments');
+    await landingSettled(tab);
     await waitFor(() => expect(tab.ui.queryAllByText('Pacific Equipment').length).toBeGreaterThan(0));
+    armed = true;
     const sender = new BroadcastChannel('relay-workspace');
     sender.postMessage({ type: 'workspace-invalidated', generation: 4 });
-    await waitFor(() => expect(workspaceCount).toBe(2));
+    await waitFor(() => expect(workspaceCount).toBe(1));
     sender.postMessage({ type: 'workspace-invalidated', generation: 4 });
     sender.close();
-    await waitFor(() => expect(workspaceCount).toBe(3));
+    await waitFor(() => expect(workspaceCount).toBe(2));
     gate.release(jsonResponse({ code: 'SESSION_EXPIRED', message: 'expired' }, 401));
     await tab.ui.findByText(/previous demo session expired/);
-    await waitFor(() => expect(workspaceCount).toBeGreaterThanOrEqual(4));
+    await waitFor(() => expect(workspaceCount).toBeGreaterThanOrEqual(3));
     expect(api.to('/api/session')).toHaveLength(2);
-    expect(workspaceCount).toBeGreaterThanOrEqual(3);
   });
 });
 

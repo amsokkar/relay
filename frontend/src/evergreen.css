@@ -63,3 +63,10 @@ dialog:not(#drawer){overscroll-behavior:contain}
 .simpending{margin:8px 0;padding-left:18px;font-size:13px}
 /* Unaffordable payment impact: the prototype's warn palette. */
 .impact.short{background:#fff4df;color:#814601}.impact.short small{color:#814601}.impact.short .bar i{background:#d98a1c}
+/* Demo tip inside an unaffordable payment's impact box: secondary to the warning. */
+.demo-tip{margin-top:6px;padding-top:6px;border-top:1px solid #f0d9ac;font-size:12px}
+/* Detail pane density: actions sit above the history and stay reachable on laptop screens. */
+.detail hr{margin:10px 0}.detail .line{margin:4px 0}.detail .comment{margin:12px 0}.detail>.warn{margin:12px 0}
+.detail .impact{margin:10px 0;padding:10px 14px}.detail .impact .bar{margin:6px 0}
+.detail .actions{margin-top:4px;padding:10px 0}.detail details{margin-top:12px}
+@media(min-width:951px){.stats{margin:16px 0 10px}.stat{padding-block:13px}}

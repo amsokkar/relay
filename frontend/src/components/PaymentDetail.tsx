@@ -81,8 +81,33 @@ export function PaymentHistory({ payment, zone, open }: HistoryProps) {
   );
 }
 
+/** The Approver's expected deposit, offered as a demo tip while it is still unposted. */
+export interface DemoDeposit {
+  amount: number;
+  posted: boolean;
+}
+
+/**
+ * Show the demo tip only when this payment is unaffordable, the expected deposit is
+ * unposted, and the deposit would cover this payment's own shortfall. An aggregate
+ * shortfall across pending payments never shows it on its own.
+ */
+export function showDepositTip(payment: Payment, deposit?: DemoDeposit): boolean {
+  if (deposit === undefined || deposit.posted || payment.affordable !== false) return false;
+  const shortfall = Math.abs(payment.projectedAvailableBalance ?? 0);
+  return shortfall > 0 && deposit.amount >= shortfall;
+}
+
 /** David's "Payment impact" box. The bar is display only; every figure is from the API. */
-function ImpactBox({ payment, availableBalance }: { payment: Payment; availableBalance?: number }) {
+function ImpactBox({
+  payment,
+  availableBalance,
+  demoDeposit,
+}: {
+  payment: Payment;
+  availableBalance?: number;
+  demoDeposit?: DemoDeposit;
+}) {
   const projected = payment.projectedAvailableBalance ?? 0;
   const short = payment.affordable === false;
   const width =
@@ -104,6 +129,12 @@ function ImpactBox({ payment, availableBalance }: { payment: Payment; availableB
           ? 'Leave pending until funds arrive.'
           : `Includes the ${formatMoney(payment.fee)} fee.`}
       </small>
+      {demoDeposit !== undefined && showDepositTip(payment, demoDeposit) && (
+        <small className="demo-tip">
+          <b>Demo tip:</b> Open Demo scenarios to simulate the expected{' '}
+          {formatMoney(demoDeposit.amount)} deposit.
+        </small>
+      )}
     </div>
   );
 }
@@ -121,6 +152,8 @@ interface DetailProps {
   availableBalance?: number;
   /** Feedback shown at the top of the pane (e.g. a refused, not-applied action). */
   notice?: React.ReactNode;
+  /** Approver only, when demo controls exist: the expected deposit for the demo tip. */
+  demoDeposit?: DemoDeposit;
 }
 
 /**
@@ -137,6 +170,7 @@ export function PaymentDetail({
   onAction,
   availableBalance,
   notice,
+  demoDeposit,
 }: DetailProps) {
   const pending = payment.status === 'PENDING_APPROVAL';
   const duplicates = perspective === 'APPROVER' && pending ? (payment.possibleDuplicates ?? []) : [];
@@ -186,7 +220,7 @@ export function PaymentDetail({
   }
 
   return (
-    <div className="pad wrap">
+    <div className="pad wrap detail">
       {onBack !== undefined && (
         <button type="button" className="link" onClick={onBack}>
           ‹ Payments
@@ -199,7 +233,7 @@ export function PaymentDetail({
         </span>
         <StatusBadge status={payment.status} />
       </div>
-      <h2 style={{ margin: '14px 0 3px' }}>{payment.vendorName}</h2>
+      <h2 style={{ margin: '10px 0 2px' }}>{payment.vendorName}</h2>
       <small>
         {payment.invoiceNumber}
         {payment.note ? ` · ${payment.note}` : ''}
@@ -219,7 +253,7 @@ export function PaymentDetail({
         <Line label="Estimated delivery after approval" value={deliveryEstimate(payment.rail)} />
       )}
       {perspective === 'APPROVER' && pending && payment.projectedAvailableBalance !== undefined && (
-        <ImpactBox payment={payment} availableBalance={availableBalance} />
+        <ImpactBox payment={payment} availableBalance={availableBalance} demoDeposit={demoDeposit} />
       )}
       {payment.status === 'PROCESSING' && (
         <div className="comment">Processing · Waiting for confirmation.</div>
@@ -232,8 +266,9 @@ export function PaymentDetail({
             : 'David can check the payment status.'}
         </div>
       )}
-      <PaymentHistory payment={payment} zone={zone} />
+      {/* Decision actions sit above the history so they stay reachable on laptop screens. */}
       {actions !== null && <div className="buttons actions">{actions}</div>}
+      <PaymentHistory payment={payment} zone={zone} />
     </div>
   );
 }

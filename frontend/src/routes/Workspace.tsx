@@ -100,6 +100,30 @@ function markIntroSeen(): void {
   }
 }
 
+/**
+ * Sarah's landing (I22): on entering the Preparer perspective she starts on Changes
+ * requested when corrections exist. The per-tab flag records that the landing ran or
+ * that she navigated herself, so refreshes and reloads keep her choice.
+ */
+const LANDING_KEY = 'relay.preparerLanded';
+
+function preparerLanded(): boolean {
+  try {
+    return window.sessionStorage.getItem(LANDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setPreparerLanded(value: boolean): void {
+  try {
+    if (value) window.sessionStorage.setItem(LANDING_KEY, '1');
+    else window.sessionStorage.removeItem(LANDING_KEY);
+  } catch {
+    // Storage unavailable: the landing may run again on reload.
+  }
+}
+
 interface SessionInfo {
   generation: number;
   sessionExpired: boolean;
@@ -206,8 +230,40 @@ function WorkspaceApp() {
     },
   });
   const loaded = query.data !== undefined && query.data.perspective === perspective ? query.data : undefined;
+  // While Sarah's landing is undecided, show the loading state rather than a view that may
+  // be replaced a moment later.
+  const [landing, setLanding] = useState(
+    () => perspective === 'PREPARER' && searchParams.toString() === '' && !preparerLanded(),
+  );
+  // When the current entry began: the landing decides only from a request completed after it.
+  const landingSince = useRef(Date.now());
+  const landingPending = landing && perspective === 'PREPARER';
   // Rows render in the server's order, verbatim, for every perspective and sort.
-  const workspace: WorkspaceData | undefined = loaded;
+  const workspace: WorkspaceData | undefined = landingPending ? undefined : loaded;
+
+  // Decide Sarah's landing once per entry, from the first settled workspace's counts.
+  useEffect(() => {
+    if (!landing) return;
+    if (perspective !== 'PREPARER') {
+      setLanding(false);
+      return;
+    }
+    // Wait for a settled request; an error waits for the user's retry rather than looping.
+    if (loaded === undefined || query.isPlaceholderData || query.isFetching || query.isError) return;
+    // Cached data from before this entry may be stale: decide only from a fresh response.
+    if (query.dataUpdatedAt < landingSince.current) {
+      void query.refetch();
+      return;
+    }
+    setPreparerLanded(true);
+    setLanding(false);
+    if ((loaded.statusCounts.CHANGES_REQUESTED ?? 0) > 0) {
+      // Desktop then selects the first correction by the server's priority order.
+      dispatch({ type: 'select', paymentId: null });
+      // The landing shows every correction: default filters and priority order.
+      setSearchParams(serializeViewState(viewForTab('changes'), 'PREPARER'), { replace: true });
+    }
+  }, [landing, perspective, loaded, query, setSearchParams]);
 
   generationRef.current = workspace?.sessionGeneration;
 
@@ -413,6 +469,12 @@ function WorkspaceApp() {
     };
   }, [perspective, workspace === undefined]);
   function setView(next: ViewState, replace = false) {
+    // Sarah's own navigation (or an action's follow-up view) replaces the landing, including
+    // one still waiting for its workspace response.
+    if (perspective === 'PREPARER') {
+      setPreparerLanded(true);
+      setLanding(false);
+    }
     setSearchParams(serializeViewState(next, perspective), { replace });
   }
 
@@ -431,6 +493,10 @@ function WorkspaceApp() {
     setDeclined(null);
     processingSeen.current = new Map();
     dispatch({ type: 'switchPerspective' });
+    // Entering Sarah's perspective lands her again; leaving it cancels any pending landing.
+    setPreparerLanded(false);
+    landingSince.current = Date.now();
+    setLanding(next === 'PREPARER');
     setPerspective(next);
     // Keep search, method, due, and sort; the tab returns to the new role's default.
     setSearchParams(serializeViewState({ ...view, tab: defaultTab(next) }, next));
@@ -738,6 +804,8 @@ function WorkspaceApp() {
         </div>
         <div className="grid split">
           <PaymentList
+            // Remount per perspective: a pending search debounce from one role never fires in the other.
+            key={perspective}
             view={view}
             workspace={workspace}
             loading={workspace === undefined && !query.isError}
@@ -757,6 +825,7 @@ function WorkspaceApp() {
                   perspective={perspective}
                   zone={workspace.businessZone}
                   availableBalance={summary?.availableBalance}
+                  demoDeposit={demoControls ? summary?.expectedInflow : undefined}
                   notice={
                     <>
                       {noticeInDetail ? noticeBanner : undefined}
@@ -781,6 +850,7 @@ function WorkspaceApp() {
             zone={workspace.businessZone}
             onBack={() => dispatch({ type: 'closeDrawer' })}
             availableBalance={summary?.availableBalance}
+            demoDeposit={demoControls ? summary?.expectedInflow : undefined}
             notice={
               <>
                 {noticeInDetail ? noticeBanner : undefined}
