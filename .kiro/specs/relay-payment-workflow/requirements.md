@@ -42,6 +42,11 @@ This document captures observable behavior only. Implementation choices such as 
 - **Due Soon**: An outstanding invoice whose due date falls within the seven calendar days after the current business date at the time payments are classified or displayed.
 - **Outcome Control**: A demo control on the demo surface that deterministically configures the processing outcome of the next approved payment.
 - **Reset**: The demo action that restores a Demo Session to its seeded scenario.
+- **Historical Payment**: A seeded Payment Request in a Terminal State (Completed, Failed, Rejected, Withdrawn) or in Changes Requested that represents activity preceding the Demo Session's opening-balance snapshot. A Historical Payment has no Ledger Entries and no processing job.
+- **Demo Scenarios Panel**: The single panel opened by the Approver's "Demo scenarios" button that groups the Demo Deposit Control, the Next Payment Simulation, and Reset, visually separate from payment decisions.
+- **Next Payment Simulation**: The Outcome Control choice applied to the next successful approval: Normal processing (default), Payment failure, Lost confirmation → succeeded, or Lost confirmation → failed.
+- **Confirmation pending**: The customer-facing display label for the Uncertain Outcome status; backend enumeration names and API contracts keep the existing UNCERTAIN naming.
+- **Demo guide**: The reopenable, role-safe introduction to the demo that describes only functionality available in the current build.
 
 ## Requirements
 
@@ -67,6 +72,16 @@ This document captures observable behavior only. Implementation choices such as 
 
 1.8 THE Relay system SHALL treat the invoice due date as informational only, and SHALL never schedule payment execution from the due date.
 
+1.9 THE Relay system SHALL seed exactly twelve Preapproved Vendors: Pacific Equipment, West Coast Materials, Coastal Logistics, Summit Electrical, Harbor Concrete, Vista Plumbing, Canyon Steel, Mesa Surveying, Union Supply, Atlas Crane, Mission Glass, and Northstar Electric.
+
+1.10 WHEN the Preparer opens the new payment form, THE Relay system SHALL present the vendor field with no vendor preselected and SHALL require an explicit vendor selection before submission.
+
+1.11 WHEN the Preparer prepares a new Payment Request, THE Relay system SHALL present fields for vendor, invoice reference, amount, invoice due date, Payment Rail, and an optional note; due-date shortcuts for Today, Tomorrow, and In 7 days; and the Payment Fee and Total Commitment for the selected Payment Rail.
+
+1.12 THE Relay system SHALL submit a Payment Request only through the explicit submission action and SHALL provide no draft saving.
+
+1.13 WHEN the Preparer inspects an existing request from the Duplicate Invoice Warning or chooses Go back, THE Relay system SHALL preserve every value the Preparer entered in the new payment form.
+
 ### Requirement 2: Duplicate invoice detection
 
 **User Story:** As the Approver, I want Relay to surface potential duplicate invoices before submission and during review, so that duplicate payments are caught before authorization without blocking legitimate repeats.
@@ -88,6 +103,10 @@ This document captures observable behavior only. Implementation choices such as 
 2.7 WHEN a single submission operation is repeated, such as a double-click of the submit action or a retry after a lost response, THE Relay system SHALL create only one Payment Request for that operation.
 
 2.8 WHEN the Preparer deliberately initiates a new submission whose details are identical to an existing payment and chooses to continue past the Duplicate Invoice Warning, THE Relay system SHALL create the new Payment Request.
+
+2.9 WHEN the Preparer chooses Submit anyway on the Duplicate Invoice Warning, THE Relay system SHALL treat the action as the same user-initiated submission operation, SHALL use a new operation identity only when the Preparer deliberately starts a new submission, and SHALL reuse the original operation identity for every unresolved retry of that submission.
+
+2.10 WHEN the Approver views a Pending Approval payment that matches another payment on Preapproved Vendor and Normalized Invoice Number, THE Relay system SHALL display a "Possible duplicate invoice" indicator identifying the matching payments, using matches supplied by the workspace API.
 
 ### Requirement 3: Payment lifecycle and permitted actions
 
@@ -115,6 +134,16 @@ This document captures observable behavior only. Implementation choices such as 
 
 3.10 IF a review decision references a Revision that is no longer current, THEN THE Relay system SHALL reject the decision as stale with an understandable message, create no financial or lifecycle mutation, and direct the Approver to review the payment's current Revision.
 
+3.11 IF a request-changes or rejection reason is blank or longer than 500 characters, THEN THE Relay system SHALL reject the decision with a field-specific validation error and create no mutation.
+
+3.12 WHEN the Approver requests changes or rejects a payment, THE Relay system SHALL collect the reason in a multiline field, and WHEN the Approver rejects, THE Relay system SHALL state that rejection is final and that a new request would be required.
+
+3.13 WHEN the Preparer withdraws a payment, THE Relay system SHALL require a confirmation stating that withdrawal is final and that the request cannot be resubmitted.
+
+3.14 WHEN the Preparer opens a payment in Changes Requested for correction, THE Relay system SHALL display the Approver's reason within the correction form, the current and next Revision as "Version n → Version n+1", and the preserved payment identity, and SHALL keep prior Revisions available in expandable history.
+
+3.15 WHEN a review or withdrawal dialog is open, THE Relay system SHALL bind its decision to the Revision displayed when the dialog opened, and IF the decision is rejected as stale or as invalid for the current state, THEN THE Relay system SHALL leave the payment unchanged and refresh the display to the current Revision.
+
 ### Requirement 4: Role permissions and financial visibility
 
 **User Story:** As the business owner, I want the Approver to hold all financial information and the Preparer to hold none, so that liquidity decisions stay with the owner and request preparation is never influenced by today's balance.
@@ -133,6 +162,12 @@ This document captures observable behavior only. Implementation choices such as 
 
 4.6 WHEN different browser tabs within the same active Demo Session hold different Role Perspectives, THE Relay system SHALL allow each tab to act under its own active role concurrently without changing the other tab's Role Perspective.
 
+4.7 WHEN a new browser tab opens a Demo Session, THE Relay system SHALL default that tab to the Approver (David) perspective and SHALL display both role choices in the header at all times.
+
+4.8 WHEN the user switches Role Perspective, THE Relay system SHALL close open dialogs, clear the payment selection and other role-specific interface state, and preserve the per-tab perspective.
+
+4.9 WHILE the Preparer perspective is active, THE Relay system SHALL expose through history entries only the event kinds SUBMITTED, REVISED, WITHDRAWN, CHANGES_REQUESTED, REJECTED, APPROVED, COMPLETED, and FAILED, and SHALL omit each event's detail payload.
+
 ### Requirement 5: Approval and atomic reservation
 
 **User Story:** As the Approver, I want approving a payment to commit funds atomically and to fail safely when funds are short, so that approvals never over-commit the company's money and never force the Preparer to resubmit on my behalf.
@@ -146,6 +181,8 @@ This document captures observable behavior only. Implementation choices such as 
 5.3 THE Relay system SHALL derive the Available Balance from Ledger Entries as opening balance plus posted inflows, minus settled debits, minus active Reservations.
 
 5.4 WHERE a Payment Request is Pending Approval, THE Relay system SHALL require an explicit Approver confirmation that states approval is final and that the payment cannot be withdrawn or canceled afterward.
+
+5.5 WHEN the Approver opens the approval confirmation, THE Relay system SHALL list the vendor, invoice reference, Revision, Payment Rail, Payment Fee, Total Commitment, and the funds remaining after approval.
 
 ### Requirement 6: Concurrency and idempotency
 
@@ -205,13 +242,17 @@ This document captures observable behavior only. Implementation choices such as 
 
 8.4 THE Relay system SHALL restrict the Verification Action to the Approver role.
 
+8.5 WHEN a payment has an Uncertain Outcome, THE Relay system SHALL display it as "Confirmation pending" in all customer-facing interface elements and list it under Exceptions.
+
+8.6 WHEN the Approver chooses "Check payment status" for a Confirmation pending payment, THE Relay system SHALL retrieve the existing simulated result exactly once and SHALL initiate no further payment.
+
 ### Requirement 9: Demo scenario, controls, and session persistence
 
 **User Story:** As a demo visitor, I want a seeded, interactive scenario with deterministic controls and a stable session, so that I can experience the full workflow, including every outcome and the funds shortfall, in minutes and reliably.
 
 #### Acceptance Criteria
 
-9.1 WHEN a Demo Session is created, THE Relay system SHALL seed an opening balance of $85,000, an Expected Inflow of $40,000, and three Payment Requests Pending Approval attributed to the Preparer: Pacific Equipment $50,000 by wire, West Coast Materials $12,500 by wire, and Coastal Logistics $30,000 by ACH.
+9.1 WHEN a Demo Session is created, THE Relay system SHALL seed an opening balance of $85,000, an Expected Inflow of $40,000, and three Payment Requests Pending Approval attributed to the Preparer: Pacific Equipment $50,000 by wire, West Coast Materials $12,500 by wire, and Coastal Logistics $30,000 by ACH, together with the further Payment Requests described in 9.14.
 
 9.2 WHEN a Demo Session is seeded, THE Relay system SHALL display to the Approver that approving all three seeded payments requires $92,550.50 including Payment Fees against an Available Balance that excludes the unposted Expected Inflow, producing a shortfall of $7,550.50.
 
@@ -221,9 +262,9 @@ This document captures observable behavior only. Implementation choices such as 
 
 9.5 THE Relay system SHALL default the Simulated Processing outcome of approved payments to Confirmed Success when no Outcome Control is active.
 
-9.6 WHEN an Outcome Control is set to Confirmed Failure or Uncertain Outcome, THE Relay system SHALL apply that outcome to the next approved payment only, consume the setting once, and predetermine the retrieved result that an Uncertain Outcome resolves to.
+9.6 WHEN an Outcome Control is set to Confirmed Failure or Uncertain Outcome, THE Relay system SHALL apply that outcome to the next successfully approved payment only, consume the setting once upon that successful approval, retain the setting when an approval attempt is declined or an approval dialog is cancelled, and predetermine the retrieved result that an Uncertain Outcome resolves to.
 
-9.7 WHEN Reset is invoked, THE Relay system SHALL restore the Demo Session to its seeded scenario, including an unposted Expected Inflow and the three seeded Payment Requests Pending Approval.
+9.7 WHEN Reset is invoked, THE Relay system SHALL restore the Demo Session to its seeded scenario, including an unposted Expected Inflow and the exact 27-payment seeded set described in 9.14, with the three seeded Payment Requests Pending Approval unchanged.
 
 9.8 WHEN Reset is invoked, THE Relay system SHALL prevent outstanding processing events from the prior session state from affecting payments or balances in the restored scenario.
 
@@ -236,6 +277,24 @@ This document captures observable behavior only. Implementation choices such as 
 9.12 THE Relay system SHALL present demo controls on a visually separated demo surface that is clearly distinct from the product user interface.
 
 9.13 WHILE the Preparer perspective is active, THE Relay system SHALL not expose the Demo Deposit Control, the Outcome Control, or Reset through any user-interface element or API response available to that perspective.
+
+9.14 WHEN a Demo Session is seeded, THE Relay system SHALL create 27 Payment Requests: the three Pending Approval payments of 9.1, two Changes Requested payments each with a useful correction reason, fifteen Completed payments, three Rejected payments each with a reason, two Failed payments, and two Withdrawn payments, all using Preapproved Vendors and due dates computed deterministically relative to the current business date.
+
+9.15 WHEN a Demo Session is seeded or reset, THE Relay system SHALL create no processing jobs and no Reservations.
+
+9.16 WHEN a Demo Session is seeded, THE Relay system SHALL treat Historical Payments as activity preceding the opening-balance snapshot, SHALL treat the $85,000 opening entry as the balance after that history, and SHALL create no Ledger Entries and no processing jobs for Historical Payments, recording their outcomes only as history events.
+
+9.17 THE Relay system SHALL apply the ledger and processing requirements 5.1-5.3, 6.5, 7.2, and 7.3 to in-session financial activity only, and SHALL not require Historical Payments to carry Reservation, settlement, or release entries.
+
+9.18 WHERE the Approver perspective is active, THE Relay system SHALL provide a single "Demo scenarios" button in the header that opens the Demo Scenarios Panel, and the panel SHALL explain that only the simulator controls these responses and SHALL remain separate from payment decisions.
+
+9.19 WHEN the Approver triggers the deposit in the Demo Scenarios Panel, THE Relay system SHALL post the Expected Inflow immediately and once only.
+
+9.20 WHEN the Approver opens the Demo Scenarios Panel, THE Relay system SHALL offer the Next Payment Simulation choices Normal processing (default), Payment failure, Lost confirmation → succeeded, and Lost confirmation → failed.
+
+9.21 WHEN the Approver chooses Reset, THE Relay system SHALL require an explicit confirmation before restoring the seeded scenario.
+
+9.22 WHILE a Lost confirmation simulation is pending verification, THE Relay system SHALL show the predetermined result only inside the Demo Scenarios Panel and not in the payment's status, history, or detail.
 
 ### Requirement 10: Demo isolation and hosting
 
@@ -278,6 +337,36 @@ This document captures observable behavior only. Implementation choices such as 
 11.10 WHEN the Workspace is loading data, contains no payments matching the active filters, or fails to load data, THE Relay system SHALL present corresponding loading, empty, and error states.
 
 11.11 THE Relay system SHALL exclude charts, bulk selection, CSV export, and additional dashboards or reporting beyond the summaries described in this requirement from the MVP workspace.
+
+11.13 THE Relay system SHALL present the Workspace in the Evergreen visual design: navy header, mint logo, emerald actions, light background, a joined summary strip, vendor avatars, a selection state, status badges, and consistent typography and spacing, with no theme or layout selectors.
+
+11.14 WHEN the Preparer perspective is displayed, THE Relay system SHALL default to the All payments view with Changes Requested payments first, and SHALL show clickable summary counts for Changes requested, Pending approval, Overdue (outstanding payments only), and Completed that open the corresponding view.
+
+11.15 WHEN the Approver perspective is displayed, THE Relay system SHALL default to the Needs approval view.
+
+11.16 THE Relay system SHALL offer status tabs of Needs approval, All payments, Changes requested, Processing, Completed, Exceptions, and Withdrawn to the Approver, and All payments, Changes requested, Pending approval, Processing, Completed, Exceptions, and Withdrawn to the Preparer, where Exceptions comprises Rejected, Failed, and Uncertain Outcome payments.
+
+11.17 WHEN the user uses the list controls, THE Relay system SHALL support search by vendor, invoice, or payment reference; a method filter (ACH, Wire); a due filter (Overdue, Due today, Due soon); and sorting by Priority, Newest, Due first, Highest amount, and Lowest amount.
+
+11.18 THE Relay system SHALL display each payment reference in the format "RLY-" followed by the payment identifier.
+
+11.19 WHEN an outstanding payment is displayed, THE Relay system SHALL distinguish Overdue (with the number of days), Due today, and Due within 7 days, computed from API-supplied business dates in the America/Los_Angeles time zone.
+
+11.20 THE Relay system SHALL display every monetary amount in USD with thousands separators and two decimal places, formatted from parsed values and not from raw amount strings.
+
+11.21 WHILE the detail pane is displayed on a short desktop viewport, THE Relay system SHALL keep the payment's actions reachable in a sticky action bar.
+
+11.22 WHEN the full-screen detail view is displayed on a narrow viewport, THE Relay system SHALL provide back navigation to the payment list.
+
+11.23 THE Relay system SHALL label the Uncertain Outcome status "Confirmation pending" in every customer-facing interface element.
+
+11.24 WHEN a visitor first opens the Workspace, THE Relay system SHALL display a dismissible introduction, and THE Relay system SHALL provide a "Demo guide" control that reopens the guide, whose content is role-safe: financial content, demo controls, and funding explanations appear only for the Approver, and only functionality available in the current build is described.
+
+11.25 WHEN the Workspace loads, THE Relay system SHALL initialize the Demo Session with a single GET /api/session request before issuing other requests.
+
+11.26 WHILE an increment's backing APIs are not yet delivered, THE Relay system SHALL show only controls backed by working APIs: in Increment 1 no Approve action, available-balance card, shortfall or surplus banner, payment-impact projection, or Demo scenarios button, and an Approver summary limited to the awaiting-approval total including fees with its count and the unposted expected deposit.
+
+11.27 WHERE the Approver financial interface is delivered, THE Relay system SHALL present three summary cards (Available balance, Awaiting approval, Expected deposit), a dynamic shortfall or surplus banner, and for the selected Pending Approval payment a projection labeled "Available after approval" or "Additional funds needed".
 
 ## Scope boundaries
 

@@ -4,3 +4,9 @@ node_modules/
 dist/
 target/
 .DS_Store
+
+# Local Kiro task-execution metadata (machine-specific)
+.kiro/specs/**/tasks.meta.json
+
+# SPA copied into the backend for the single-origin jar (Dockerfile / local packaging)
+backend/src/main/resources/static/
