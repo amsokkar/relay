@@ -539,7 +539,11 @@ describe('generation capture', () => {
     const tab = await loadTab('PREPARER');
     const button = (await tab.ui.findByRole('button', { name: /New payment/ })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
+    await waitFor(() => expect(workspaceCalls()).toHaveLength(1));
+    // Only hold the initial read. The Changes requested query needs its own response.
+    api.override = undefined;
     reply.release(jsonResponse(workspaceFixture('PREPARER', sarahPayments)));
+    await landingSettled(tab);
     await waitFor(() => expect(button.disabled).toBe(false));
   });
 });
@@ -558,7 +562,9 @@ describe('session recovery', () => {
       }
       if (call.path === '/api/workspace' && armed) {
         workspaceCount += 1;
-        if (workspaceCount === 1 || workspaceCount === 2) return gate.promise;
+        if (workspaceCount === 1 || workspaceCount === 2) {
+          return gate.promise.then((response) => response.clone());
+        }
       }
       return undefined;
     };
