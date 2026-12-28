@@ -259,7 +259,7 @@ sequenceDiagram
   participant CORE as Banking core
   participant PAY as Payment module
   D->>API: POST /payments/42/review {APPROVE, revisionId: 3, Idempotency-Key}
-  API->>CORE: begin; lock session cash row
+  API->>CORE: Begin transaction and lock session cash row
   API->>PAY: lock payment 42
   PAY-->>API: status=PENDING_APPROVAL, current_revision_id=4
   API-->>D: 409 STALE_REVISION (stored decline, no mutation)
